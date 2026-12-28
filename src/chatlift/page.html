@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My LibreChat chats</title>
+<style>
+:root { color-scheme: light dark; --back: #fff; --side: #f4f5f6; --text: #1c2024; --soft: #636a72; --line: #dcdfe3; --mine: #e8f0f6; --mark: #1f6f8b; --code: #f3f4f6; }
+@media (prefers-color-scheme: dark) { :root { --back: #181a1d; --side: #111315; --text: #e6e8ea; --soft: #9aa2ab; --line: #2e3237; --mine: #22303a; --mark: #6bbad3; --code: #101214; } }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; height: 100dvh; display: grid; grid-template-columns: 320px minmax(0, 1fr); background: var(--back); color: var(--text); font: 16px/1.55 system-ui, "Segoe UI", sans-serif; }
+nav { display: flex; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--line); }
+.top { padding: 16px; border-bottom: 1px solid var(--line); }
+.top h1 { font-size: 17px; margin: 0 0 10px; }
+#find { width: 100%; padding: 9px 11px; font: inherit; font-size: 15px; color: inherit; background: var(--back); border: 1px solid var(--line); border-radius: 7px; }
+#count { margin: 8px 0 0; font-size: 13px; color: var(--soft); }
+#list { overflow-y: auto; flex: 1; padding: 8px; }
+#list button { display: block; width: 100%; text-align: left; padding: 8px 10px; margin: 0 0 2px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; }
+#list button:hover { background: var(--line); }
+#list button[aria-current=true] { background: var(--mine); }
+#list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#list small, .date { color: var(--soft); font-size: 13px; }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+main { overflow-y: auto; min-width: 0; padding: 28px 24px 80px; }
+.chat { max-width: 780px; margin: 0 auto; }
+.chat h2 { font-size: 24px; line-height: 1.3; margin: 0 0 4px; overflow-wrap: anywhere; }
+.message { margin: 22px 0; overflow-wrap: anywhere; }
+.message.mine { background: var(--mine); border-radius: 10px; padding: 12px 16px; }
+.who { font-weight: 600; font-size: 14px; }
+.who .date { font-weight: 400; margin-left: 8px; }
+.turns { margin-left: 10px; font-weight: 400; color: var(--soft); white-space: nowrap; }
+.turns button { border: 1px solid var(--line); background: var(--back); color: inherit; border-radius: 5px; min-width: 28px; height: 26px; cursor: pointer; }
+.turns button:disabled { opacity: .4; cursor: default; }
+.message p, .message ul, .message ol, .message blockquote { margin: 8px 0; }
+.message p { white-space: pre-wrap; }
+.message h3 { font-size: 18px; margin: 16px 0 6px; }
+blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin-left: 0; color: var(--soft); }
+pre { background: var(--code); border: 1px solid var(--line); border-radius: 7px; padding: 12px; overflow-x: auto; margin: 10px 0; }
+code { font: 14px/1.5 ui-monospace, Consolas, Menlo, monospace; }
+:not(pre) > code { background: var(--code); border-radius: 4px; padding: 1px 5px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; margin: 10px 0; }
+td, th { border: 1px solid var(--line); padding: 5px 10px; text-align: left; vertical-align: top; }
+a { color: var(--mark); }
+details { border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px; margin: 8px 0; font-size: 15px; }
+summary { cursor: pointer; color: var(--soft); }
+details pre { white-space: pre-wrap; max-height: 420px; overflow: auto; }
+.missing { color: var(--soft); font-size: 14px; }
+.error { color: #b3261e; } @media (prefers-color-scheme: dark) { .error { color: #f2a29b; } }
+#back { display: none; }
+@media (max-width: 760px) {
+  body { grid-template-columns: minmax(0, 1fr); }
+  body.reading nav, body:not(.reading) main { display: none; }
+  main { padding: 16px 16px 60px; }
+  #back { display: inline-block; margin-bottom: 14px; padding: 8px 12px; font: inherit; color: inherit; background: var(--side); border: 1px solid var(--line); border-radius: 7px; }
+}
+@media print { body { display: block; height: auto; } nav, #back, .turns button { display: none; } main { overflow: visible; } }
+</style>
+</head>
+<body>
+<nav aria-label="Chats">
+  <div class="top">
+    <h1>My LibreChat chats</h1>
+    <input id="find" type="search" placeholder="Search in all chats" aria-label="Search in all chats">
+    <p id="count" role="status"></p>
+  </div>
+  <div id="list"></div>
+</nav>
+<main id="main" tabindex="-1">
+  <button id="back" type="button">All chats</button>
+  <div class="chat" id="chat"><p class="missing">Choose a chat from the list.</p></div>
+</main>
+<!--CHATS-->
+<script>
+"use strict";
+const ROOT = "00000000-0000-0000-0000-000000000000";
+const $ = id => document.getElementById(id);
+// All text goes into the page as plain text, never as HTML, because a chat can hold anything.
+function el(tag, text, name) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (name) node.className = name;
+  return node;
+}
+const str = value => typeof value === "string" ? value : value == null ? "" : JSON.stringify(value, null, 2);
+const plain = value => value && typeof value === "object" ? str(value.value) : str(value);
+function day(value, time) {
+  const date = new Date(value);
+  if (!value || isNaN(date)) return "";
+  return time ? date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : date.toLocaleDateString([], { dateStyle: "medium" });
+}
+
+const chats = [...document.querySelectorAll("script[data-chat]")].map(source => ({
+  source, title: source.dataset.title, date: source.dataset.date, archived: source.dataset.archived === "true"
+}));
+chats.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+const load = chat => JSON.parse(chat.source.textContent);
+
+// Words for the search
+function words(message) {
+  const found = [str(message.text)];
+  for (const part of Array.isArray(message.content) ? message.content : []) {
+    if (!part) continue;
+    found.push(plain(part.text), plain(part.think), plain(part.error));
+    if (part.tool_call) found.push(str(part.tool_call.name), str(part.tool_call.args), str(part.tool_call.output));
+  }
+  for (const file of Array.isArray(message.files) ? message.files : []) found.push(str(file && file.filename));
+  return found.join("\n");
+}
+const searchable = chat => chat.words ??= (chat.title + "\n" + load(chat).messages.map(words).join("\n")).toLowerCase();
+
+// A small part of Markdown
+const LINK = /`([^`\n]+)`|\*\*([^\n]+?)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;:!?*`])/g;
+function link(text, address) {
+  const node = el("a", text);
+  node.href = address; node.target = "_blank"; node.rel = "noopener noreferrer";
+  node.title = address;
+  return node;
+}
+function inline(node, text) {
+  let last = 0;
+  for (const m of text.matchAll(LINK)) {
+    node.append(text.slice(last, m.index));
+    if (m[1] != null) node.append(el("code", m[1]));
+    else if (m[2] != null) node.append(el("strong", m[2]));
+    else if (m[3] != null) node.append(link(m[3], m[4]));
+    else node.append(link(m[5], m[5]));
+    last = m.index + m[0].length;
+  }
+  node.append(text.slice(last));
+  return node;
+}
+const cells = line => line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+function markdown(node, text) {
+  const lines = text.split("\n");
+  let open = [];
+  const close = () => {
+    if (open.join("").trim()) node.append(inline(el("p"), open.join("\n").trim()));
+    open = [];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let m;
+    if (m = line.match(/^\s*(`{3,}|~{3,})/)) {
+      close();
+      const code = [];
+      while (++i < lines.length && !(lines[i].trim().startsWith(m[1]) && !lines[i].trim().replace(/^[`~]+/, ""))) code.push(lines[i]);
+      const box = el("pre"); box.tabIndex = 0; box.append(el("code", code.join("\n"))); node.append(box);
+    } else if (m = line.match(/^#{1,6}\s+(.*)/)) {
+      close(); node.append(inline(el("h3"), m[1]));
+    } else if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+      close();
+      const first = line.match(/^\s*(?:[-*+]|(\d+)[.)])\s+/);
+      const list = el(first[1] ? "ol" : "ul");
+      if (first[1]) list.start = Number(first[1]);
+      for (; i < lines.length && (m = lines[i].match(/^(\s*)(?:[-*+]|(\d+)[.)])\s+(.*)/)) && !m[2] === !first[1]; i++) {
+        const item = inline(el("li"), m[3]);
+        item.style.marginLeft = Math.min(m[1].length, 12) * 8 + "px";
+        list.append(item);
+      }
+      i--; node.append(list);
+    } else if (/^\s*>/.test(line)) {
+      close();
+      const quote = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quote.push(lines[i].replace(/^\s*>\s?/, ""));
+      i--; const box = el("blockquote"); box.append(inline(el("p"), quote.join("\n"))); node.append(box);
+    } else if (line.includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1] || "")) {
+      close();
+      const table = el("table"), head = el("tr");
+      for (const cell of cells(line)) head.append(inline(el("th"), cell));
+      table.append(head);
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++) {
+        const row = el("tr");
+        for (const cell of cells(lines[i])) row.append(inline(el("td"), cell));
+        table.append(row);
+      }
+      i--; const box = el("div", null, "scroll"); box.append(table); node.append(box);
+    } else if (!line.trim()) close();
+    else open.push(line);
+  }
+  close();
+}
+
+function fold(title, ...texts) {
+  const box = el("details");
+  box.append(el("summary", title));
+  for (const text of texts) if (text) box.append(el("pre", text));
+  return box;
+}
+function body(node, message) {
+  const parts = Array.isArray(message.content) ? message.content.filter(Boolean) : [];
+  if (!parts.length) markdown(node, str(message.text));
+  for (const part of parts) {
+    if (part.type === "text") markdown(node, plain(part.text));
+    else if (part.type === "think") node.append(fold("Thinking", plain(part.think)));
+    else if (part.type === "error") node.append(el("p", plain(part.error) || plain(part.text) || "Error", "error"));
+    else if (part.type === "tool_call") {
+      const call = part.tool_call || {}, inner = call.function || call;
+      node.append(fold("Tool: " + (str(inner.name || call.type) || "unknown"), str(inner.arguments ?? inner.args), str(inner.output)));
+    } else if (/image|video|audio/.test(part.type)) node.append(el("p", "[A picture or a sound was here. It is not in the backup.]", "missing"));
+    else if (part.type !== "agent_update" && part.type !== "activity_label") node.append(fold(str(part.type) || "Other", str(part)));
+  }
+  const files = [...(Array.isArray(message.files) ? message.files : []), ...(Array.isArray(message.attachments) ? message.attachments : [])];
+  for (const file of files) if (file && file.filename) node.append(el("p", "[File: " + file.filename + ". It is not in the backup.]", "missing"));
+}
+
+function show(chat) {
+  const data = load(chat), chosen = new Map(), children = new Map();
+  const known = new Set(data.messages.map(m => m.messageId));
+  for (const message of data.messages) {
+    const parent = known.has(message.parentMessageId) && message.parentMessageId !== message.messageId ? message.parentMessageId : ROOT;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(message);
+  }
+  for (const group of children.values()) group.sort((a, b) => str(a.createdAt) < str(b.createdAt) ? -1 : str(a.createdAt) > str(b.createdAt) ? 1 : 0);
+  function draw() {
+    const box = $("chat");
+    box.replaceChildren(el("h2", chat.title), el("p", [day(chat.date), str((data.options || {}).model || data.endpoint), chat.archived ? "archived" : ""].filter(Boolean).join(", "), "date"));
+    const seen = new Set();
+    for (let parent = ROOT, group; (group = children.get(parent)) && !seen.has(parent); ) {
+      seen.add(parent);
+      const here = parent, at = chosen.get(here) ?? group.length - 1, message = group[at];
+      const node = el("article", null, message.isCreatedByUser ? "message mine" : "message");
+      const who = el("div", message.isCreatedByUser ? "You" : str(message.sender || message.model) || "AI", "who");
+      who.append(el("span", day(message.createdAt, true), "date"));
+      if (group.length > 1) {
+        const turns = el("span", null, "turns");
+        const move = (label, name, to) => {
+          const button = el("button", label); button.type = "button"; button.ariaLabel = name; button.disabled = to < 0 || to >= group.length;
+          button.onclick = () => { chosen.set(here, to); const y = $("main").scrollTop; draw(); $("main").scrollTop = y; };
+          return button;
+        };
+        turns.append(move("‹", "Older version", at - 1), ` ${at + 1} of ${group.length} `, move("›", "Newer version", at + 1));
+        who.append(turns);
+      }
+      node.append(who);
+      body(node, message);
+      box.append(node);
+      parent = message.messageId;
+    }
+    if (!data.messages.length) box.append(el("p", "This chat is empty.", "missing"));
+  }
+  draw();
+  for (const other of chats) if (other.button) other.button.ariaCurrent = String(other === chat);
+  document.body.classList.add("reading");
+  $("main").scrollTop = 0;
+}
+
+for (const chat of chats) {
+  const button = el("button"); button.type = "button";
+  button.append(el("span", chat.title), el("small", day(chat.date) + (chat.archived ? ", archived" : "")));
+  button.onclick = () => { show(chat); $("main").focus({ preventScroll: true }); };
+  chat.button = button;
+  $("list").append(button);
+}
+function filter() {
+  const wanted = $("find").value.toLowerCase().split(/\s+/).filter(Boolean);
+  let hits = 0;
+  for (const chat of chats) {
+    const hit = !wanted.length || wanted.every(word => searchable(chat).includes(word));
+    chat.button.hidden = !hit; chat.button.style.display = hit ? "" : "none";
+    hits += hit;
+  }
+  $("count").textContent = wanted.length ? `${hits} of ${chats.length} chats` : `${chats.length} chats`;
+}
+let timer;
+$("find").oninput = () => { clearTimeout(timer); timer = setTimeout(filter, 150); };
+$("back").onclick = () => document.body.classList.remove("reading");
+filter();
+if (chats.length && innerWidth > 760) show(chats[0]);
+</script>
+</body>
+</html>

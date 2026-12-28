@@ -5,12 +5,14 @@ import getpass
 import os
 import sys
 import urllib.parse
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 
 from . import __version__
 from .backup import export_chats, import_chats, read_chats
 from .client import Client, LibreChatError
+from .page import write_page
 
 DEFAULT_URL = "http://localhost:3080"
 
@@ -51,6 +53,12 @@ def _parser() -> argparse.ArgumentParser:
 
     check = commands.add_parser("check", help="check a backup file and list its chats")
     check.add_argument("file", type=Path)
+
+    read = commands.add_parser("read", help="make a web page from a backup file, to read the chats")
+    read.add_argument("file", type=Path, help="the backup file")
+    read.add_argument("page", nargs="?", type=Path, help="default: the same name with .html")
+    read.add_argument("--force", action="store_true", help="replace the page if it exists")
+    read.add_argument("--open", action="store_true", help="open the page in your browser")
     return parser
 
 
@@ -65,34 +73,54 @@ def _connect(args: argparse.Namespace) -> Client:
     return client
 
 
-def _export(args: argparse.Namespace) -> int:
-    target = args.file or Path(f"chatlift-backup-{datetime.now():%Y-%m-%d-%H%M%S}.zip")
+def _can_write(target: Path, force: bool) -> None:
     if target.is_dir() or not target.absolute().parent.is_dir():
         raise LibreChatError(f"I cannot write to {target}. Please give a file in an existing folder.")
-    if target.exists() and not args.force:
+    if target.exists() and not force:
         raise LibreChatError(f"{target} already exists. Use another name, or --force to replace it.")
+
+
+def _must_exist(file: Path) -> None:
+    if not file.is_file():
+        raise LibreChatError(f"I cannot find the file {file}.")
+
+
+def _export(args: argparse.Namespace) -> int:
+    target = args.file or Path(f"chatlift-backup-{datetime.now():%Y-%m-%d-%H%M%S}.zip")
+    _can_write(target, args.force)
     result = export_chats(_connect(args), target, _say)
     _say(f"Done. {result.saved} chats are in {target}")
     return _failures(result.failed, "were not saved")
 
 
 def _import(args: argparse.Namespace) -> int:
-    if not args.file.is_file():
-        raise LibreChatError(f"I cannot find the file {args.file}.")
+    _must_exist(args.file)
     result = import_chats(_connect(args), args.file, _say, copies=args.copies)
     _say(f"Done. {result.added} chats added, {result.skipped} skipped because they are there already.")
     return _failures(result.failed, "were not added")
 
 
 def _check(args: argparse.Namespace) -> int:
-    if not args.file.is_file():
-        raise LibreChatError(f"I cannot find the file {args.file}.")
+    _must_exist(args.file)
     chats = messages = 0
     for _, chat in read_chats(args.file):
         chats += 1
         messages += len(chat["messages"])
         _say(f"{len(chat['messages']):>5} messages  {chat.get('title') or 'Untitled'}")
     _say(f"The file is good. It has {chats} chats and {messages} messages.")
+    return 0
+
+
+def _read(args: argparse.Namespace) -> int:
+    _must_exist(args.file)
+    target = args.page or args.file.with_suffix(".html")
+    if target.absolute() == args.file.absolute():
+        raise LibreChatError("The page needs another name than the backup file.")
+    _can_write(target, args.force)
+    count = write_page(args.file, target)
+    _say(f"Done. {count} chats are in {target}")
+    if args.open:
+        webbrowser.open(target.absolute().as_uri())
     return 0
 
 
@@ -112,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="replace")
     args = _parser().parse_args(argv)
     try:
-        return {"export": _export, "import": _import, "check": _check}[args.command](args)
+        return {"export": _export, "import": _import, "check": _check, "read": _read}[args.command](args)
     except (LibreChatError, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
