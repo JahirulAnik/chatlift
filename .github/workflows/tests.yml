@@ -19,3 +19,12 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[test]"
       - run: pytest
+      - name: Start the Windows file two times, first with the setup and then without
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          CHATLIFT_SOURCE: ${{ github.workspace }}
+        run: |
+          call chatlift.bat --version < nul || exit /b 1
+          call chatlift.bat --version < nul || exit /b 1
+          if not exist "%USERPROFILE%\chatlift" exit /b 1

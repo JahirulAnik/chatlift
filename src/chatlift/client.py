@@ -84,6 +84,18 @@ class Client:
         if not self._token:
             raise LibreChatError("The server did not accept the login. Is this a LibreChat address?")
 
+    def login_with_cookie(self, cookie: str) -> None:
+        """Use the login of a browser, for people who sign in with Google, GitHub and so on."""
+        cookie = cookie.strip().strip("\"'").removeprefix("refreshToken=").rstrip(";")
+        if not cookie.isascii() or any(c.isspace() or c in ";," for c in cookie) or not cookie:
+            raise LibreChatError("This is not a refreshToken value. Please copy only the value.")
+        self._cookies["refreshToken"] = cookie
+        if not self._renew():
+            raise LibreChatError(
+                "The server did not accept the refreshToken value. "
+                "Sign in to LibreChat in the browser again, and copy the new value."
+            )
+
     def _renew(self) -> bool:
         """LibreChat logins run out after some minutes. Ask for a new one."""
         if not self._cookies.get("refreshToken"):

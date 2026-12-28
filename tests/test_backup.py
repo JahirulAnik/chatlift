@@ -182,6 +182,19 @@ def test_two_factor_login(server, code):
     assert list(sign_in(server, code=code).chats()) == []
 
 
+@pytest.mark.parametrize("value", ["r1", " refreshToken=r1; ", '"r1"'])
+def test_login_of_the_browser(server, value):
+    made = Client(server.url)
+    made.login_with_cookie(value)
+    assert list(made.chats()) == []
+
+
+@pytest.mark.parametrize("value", ["", "wrong", "r1; other=2", "r1\r\nX: y"])
+def test_a_wrong_browser_login_is_explained(server, value):
+    with pytest.raises(LibreChatError, match="refreshToken value"):
+        Client(server.url).login_with_cookie(value)
+
+
 def test_the_login_never_follows_a_redirect(server):
     server.broken["/api/auth/login"] = [(302, {"Location": "https://other.example/"})]
     with pytest.raises(LibreChatError, match="https://other.example/"):
@@ -222,6 +235,15 @@ def test_command_line(server, tmp_path, monkeypatch, capsys):
     assert main(["export", str(tmp_path / "b.zip"), *login]) == 1
     assert "Incorrect password" in capsys.readouterr().err
     assert not (tmp_path / "b.zip").exists()
+
+
+def test_command_line_with_browser_login(server, tmp_path, monkeypatch):
+    server.add(make_chat(1))
+    monkeypatch.setattr("getpass.getpass", lambda text: "r1")
+    login = ["--url", server.url, "--browser-login"]
+    assert main(["export", str(tmp_path / "a.zip"), *login]) == 0
+    monkeypatch.setenv("LIBRECHAT_REFRESH_TOKEN", "r1")
+    assert main(["export", str(tmp_path / "b.zip"), "--url", server.url]) == 0
 
 
 def test_the_password_is_not_in_the_file(server, client, tmp_path):
