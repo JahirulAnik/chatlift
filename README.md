@@ -13,7 +13,7 @@ LibreChat can export one chat at a time. Many people asked for a way to export a
 ## Install
 
 ```
-pip install git+https://github.com/JahirulAnik/chatlift
+pip install chatlift
 ```
 
 ## Save your chats
