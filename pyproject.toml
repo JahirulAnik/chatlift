@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chatlift"
+dynamic = ["version"]
+description = "Save all your LibreChat chats to one file, and put them back."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Anik" }]
+keywords = ["librechat", "backup", "export", "import", "chat"]
+dependencies = []
+
+[project.scripts]
+chatlift = "chatlift.cli:main"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.hatch.version]
+path = "src/chatlift/__init__.py"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

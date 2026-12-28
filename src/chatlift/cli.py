@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import argparse
+import getpass
+import os
+import sys
+import urllib.parse
+from datetime import datetime
+from pathlib import Path
+
+from . import __version__
+from .backup import export_chats, import_chats, read_chats
+from .client import Client, LibreChatError
+
+DEFAULT_URL = "http://localhost:3080"
+
+
+def _say(text: str) -> None:
+    print(text, flush=True)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="chatlift",
+        description="Save all your LibreChat chats to one file, and put them back.",
+    )
+    parser.add_argument("--version", action="version", version=__version__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    server = argparse.ArgumentParser(add_help=False)
+    server.add_argument(
+        "--url",
+        default=os.environ.get("LIBRECHAT_URL", DEFAULT_URL),
+        help=f"address of LibreChat (default: LIBRECHAT_URL or {DEFAULT_URL})",
+    )
+    server.add_argument(
+        "--email",
+        default=os.environ.get("LIBRECHAT_EMAIL"),
+        help="your LibreChat email (default: LIBRECHAT_EMAIL, or the tool asks)",
+    )
+
+    export = commands.add_parser("export", parents=[server], help="save all chats to one file")
+    export.add_argument("file", nargs="?", type=Path, help="default: chatlift-backup-DATE.zip")
+    export.add_argument("--force", action="store_true", help="replace the file if it exists")
+
+    load = commands.add_parser("import", parents=[server], help="put the chats back")
+    load.add_argument("file", type=Path)
+    load.add_argument(
+        "--copies", action="store_true", help="also add chats that are still on the server"
+    )
+
+    check = commands.add_parser("check", help="check a backup file and list its chats")
+    check.add_argument("file", type=Path)
+    return parser
+
+
+def _connect(args: argparse.Namespace) -> Client:
+    client = Client(args.url, say=_say)
+    parts = urllib.parse.urlsplit(client.url)
+    if parts.scheme == "http" and parts.hostname not in ("localhost", "127.0.0.1", "::1"):
+        _say("Warning: this address starts with http, so your password is sent without encryption.")
+    email = args.email or input("LibreChat email: ")
+    password = os.environ.get("LIBRECHAT_PASSWORD") or getpass.getpass("LibreChat password: ")
+    client.login(email, password, lambda: input("Two-factor code: "))
+    return client
+
+
+def _export(args: argparse.Namespace) -> int:
+    target = args.file or Path(f"chatlift-backup-{datetime.now():%Y-%m-%d-%H%M%S}.zip")
+    if target.is_dir() or not target.absolute().parent.is_dir():
+        raise LibreChatError(f"I cannot write to {target}. Please give a file in an existing folder.")
+    if target.exists() and not args.force:
+        raise LibreChatError(f"{target} already exists. Use another name, or --force to replace it.")
+    result = export_chats(_connect(args), target, _say)
+    _say(f"Done. {result.saved} chats are in {target}")
+    return _failures(result.failed, "were not saved")
+
+
+def _import(args: argparse.Namespace) -> int:
+    if not args.file.is_file():
+        raise LibreChatError(f"I cannot find the file {args.file}.")
+    result = import_chats(_connect(args), args.file, _say, copies=args.copies)
+    _say(f"Done. {result.added} chats added, {result.skipped} skipped because they are there already.")
+    return _failures(result.failed, "were not added")
+
+
+def _check(args: argparse.Namespace) -> int:
+    if not args.file.is_file():
+        raise LibreChatError(f"I cannot find the file {args.file}.")
+    chats = messages = 0
+    for _, chat in read_chats(args.file):
+        chats += 1
+        messages += len(chat["messages"])
+        _say(f"{len(chat['messages']):>5} messages  {chat.get('title') or 'Untitled'}")
+    _say(f"The file is good. It has {chats} chats and {messages} messages.")
+    return 0
+
+
+def _failures(failed: list[str], what: str) -> int:
+    if not failed:
+        return 0
+    print(f"{len(failed)} chats {what}:", file=sys.stderr)
+    for line in failed:
+        print(f"  {line}", file=sys.stderr)
+    return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    # A chat title can hold signs that an old Windows terminal cannot show.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    args = _parser().parse_args(argv)
+    try:
+        return {"export": _export, "import": _import, "check": _check}[args.command](args)
+    except (LibreChatError, OSError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        print("\nStopped.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
