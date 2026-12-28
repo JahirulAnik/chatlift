@@ -17,6 +17,10 @@ dependencies = []
 [project.scripts]
 chatlift = "chatlift.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/JahirulAnik/chatlift"
+Issues = "https://github.com/JahirulAnik/chatlift/issues"
+
 [project.optional-dependencies]
 test = ["pytest"]
 
